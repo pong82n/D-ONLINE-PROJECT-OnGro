@@ -1,0 +1,12 @@
+{
+  "name": "ongro-gps-tracker",
+  "version": "1.0.0",
+  "description": "SMS-based GPS tracking web application with Google Maps logging and REST/Webhook API integration.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

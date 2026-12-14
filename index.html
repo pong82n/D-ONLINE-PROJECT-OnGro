@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OnGro GPS — SMS GPS Tracking &amp; Google Maps API Telemetry</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" />
+            <circle cx="12" cy="10" r="2.6" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">OnGro <span class="accent">GPS</span></div>
+          <div class="brand-subtitle">SMS Device Registry · Google Maps Telemetry · REST Webhook</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <span id="connectionBadge" class="status-pill status-checking" title="Backend REST API status">
+          <span class="dot"></span>
+          <span id="connectionText">Checking API...</span>
+        </span>
+
+        <div class="segmented-control" role="group" aria-label="Map Display Mode">
+          <button type="button" class="seg-btn active" data-map-mode="interactive" id="modeInteractiveBtn">Map View</button>
+          <button type="button" class="seg-btn" data-map-mode="google-embed" id="modeEmbedBtn">Google Embed</button>
+        </div>
+
+        <button type="button" class="btn btn-secondary" id="openApiHubBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 9l3 3-3 3M13 15h3M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
+          API &amp; SMS Webhook
+        </button>
+
+        <button type="button" class="btn btn-primary" id="openSimulatorBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          Simulate SMS Ping
+        </button>
+
+        <button type="button" class="btn btn-icon" id="openSettingsBtn" title="Google Maps Key &amp; Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Sidebar: Register & Manage SMS GPS Numbers -->
+      <aside class="sidebar">
+        <section class="panel register-card">
+          <div class="panel-header">
+            <h2>Register SMS GPS</h2>
+            <span class="badge">SMS Number Only</span>
+          </div>
+          <form id="registerDeviceForm" class="register-form" autocomplete="off">
+            <label class="field-label" for="smsNumberInput">SMS Phone Number *</label>
+            <div class="input-row">
+              <input
+                type="tel"
+                id="smsNumberInput"
+                name="phone"
+                placeholder="+639171234567"
+                required
+                aria-describedby="smsHelpText"
+              />
+              <button type="submit" class="btn btn-primary" id="registerDeviceBtn">Add</button>
+            </div>
+            <div id="smsHelpText" class="field-hint">Enter SIM number only (7–15 digits). Label is optional.</div>
+
+            <details class="optional-details">
+              <summary>+ Optional device label / notes</summary>
+              <div class="optional-fields">
+                <input type="text" id="deviceNameInput" name="name" placeholder="Device label (e.g. Delivery Van 3)" />
+                <input type="text" id="deviceNotesInput" name="notes" placeholder="Notes (e.g. TK103 SIM)" />
+              </div>
+            </details>
+          </form>
+        </section>
+
+        <section class="panel devices-panel">
+          <div class="panel-header">
+            <h2>SMS Devices (<span id="deviceCount">0</span>)</h2>
+            <button type="button" class="link-btn" id="showAllDevicesBtn">Show All</button>
+          </div>
+          <div class="search-box">
+            <input type="search" id="deviceSearchInput" placeholder="Filter SMS number or label..." />
+          </div>
+          <div id="deviceList" class="device-list" role="list"></div>
+        </section>
+      </aside>
+
+      <!-- Main Column: Google Maps Viewport + Location Logs -->
+      <main class="main-panel">
+        <!-- Map Card -->
+        <section class="panel map-panel">
+          <div class="map-toolbar">
+            <div class="map-title-group">
+              <span class="map-engine-badge" id="mapEngineBadge">Google Maps Layer</span>
+              <span class="map-active-label" id="mapActiveLabel">Showing all registered SMS devices</span>
+            </div>
+            <div class="map-actions">
+              <select id="tileLayerSelect" class="compact-select" aria-label="Map layer style">
+                <option value="google-street">Google Streets</option>
+                <option value="google-hybrid">Google Satellite Hybrid</option>
+                <option value="osm">OpenStreetMap</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-sm" id="fitBoundsBtn">Fit All Pins</button>
+              <a
+                id="openGoogleMapsLink"
+                class="btn btn-secondary btn-sm"
+                href="https://www.google.com/maps"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open in Google Maps ↗
+              </a>
+            </div>
+          </div>
+
+          <div class="map-stage">
+            <div id="interactiveMap" class="map-canvas"></div>
+            <div id="googleMapsCanvas" class="map-canvas hidden"></div>
+            <iframe
+              id="googleEmbedFrame"
+              class="map-canvas hidden"
+              title="Google Maps Location View"
+              loading="lazy"
+              referrerpolicy="no-referrer-when-downgrade"
+            ></iframe>
+
+            <!-- Telemetry Overlay HUD -->
+            <div id="mapHud" class="map-hud hidden">
+              <div class="hud-header">
+                <div>
+                  <div class="hud-device" id="hudDeviceName">—</div>
+                  <div class="hud-phone mono" id="hudDevicePhone">—</div>
+                </div>
+                <span class="hud-source" id="hudSource">—</span>
+              </div>
+              <div class="hud-coords mono" id="hudCoords">—</div>
+              <div class="hud-metrics">
+                <span>Speed: <strong id="hudSpeed">—</strong></span>
+                <span>Battery: <strong id="hudBattery">—</strong></span>
+                <span>Logged: <strong id="hudTime">—</strong></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Location Logs Table -->
+        <section class="panel logs-panel">
+          <div class="panel-header logs-header">
+            <div class="logs-title-row">
+              <h2>Google Maps Location Logs (<span id="logCount">0</span>)</h2>
+              <span id="logsFilterBadge" class="filter-chip hidden">
+                Filtered: <span id="logsFilterText"></span>
+                <button type="button" id="clearLogFilterBtn" aria-label="Clear filter">&times;</button>
+              </span>
+            </div>
+            <div class="logs-actions">
+              <input type="search" id="logSearchInput" class="compact-input" placeholder="Search coordinates, phone, SMS..." />
+              <button type="button" class="btn btn-ghost btn-sm" id="exportCsvBtn">Export CSV</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="exportJsonBtn">Export JSON</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="logs-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>SMS Device</th>
+                  <th>Coordinates (Google Maps)</th>
+                  <th>Telemetry</th>
+                  <th>Source / SMS Payload</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: API & SMS Webhook Integration Hub -->
+  <div id="apiHubModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="apiHubTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="apiHubTitle">API &amp; SMS Gateway Integration Hub</h3>
+          <p class="modal-sub">Connect Twilio, Android SMS Forwarder, SIM800L/GSM trackers, or any REST client.</p>
+        </div>
+        <button type="button" class="icon-close" data-close-modal="apiHubModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="api-summary-grid">
+          <div class="api-box">
+            <div class="api-box-label">Base API URL</div>
+            <div class="copy-row">
+              <code id="apiBaseUrlText" class="mono">http://localhost:4173</code>
+              <button type="button" class="btn btn-ghost btn-sm" id="copyBaseUrlBtn">Copy</button>
+            </div>
+          </div>
+          <div class="api-box">
+            <div class="api-box-label">API Key (<code>X-API-Key</code>)</div>
+            <div class="copy-row">
+              <code id="apiKeyText" class="mono">ongro_live_demo_key_2026</code>
+              <button type="button" class="btn btn-ghost btn-sm" id="copyApiKeyBtn">Copy</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="rotateApiKeyBtn">Rotate</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="endpoints-list">
+          <div class="endpoint-row"><span class="method get">GET</span><code>/api/devices</code><span>List registered SMS GPS numbers</span></div>
+          <div class="endpoint-row"><span class="method post">POST</span><code>/api/devices</code><span>Register GPS device using only <code>{"phone": "+639171234567"}</code></span></div>
+          <div class="endpoint-row"><span class="method del">DELETE</span><code>/api/devices/:id</code><span>Delete SMS GPS number (or <code>?phone=...</code>)</span></div>
+          <div class="endpoint-row"><span class="method get">GET</span><code>/api/locations</code><span>Fetch Google Maps location logs</span></div>
+          <div class="endpoint-row"><span class="method post">POST</span><code>/api/locations</code><span>Log GPS coordinates directly via JSON</span></div>
+          <div class="endpoint-row"><span class="method post">POST</span><code>/api/sms/webhook</code><span>Parse inbound SMS text / Google Maps URL / Twilio <code>From</code>+<code>Body</code></span></div>
+        </div>
+
+        <div class="snippet-section">
+          <div class="snippet-tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-snippet="curl">cURL (Log Location)</button>
+            <button type="button" class="tab-btn" data-snippet="sms">SMS Webhook (Twilio / GSM)</button>
+            <button type="button" class="tab-btn" data-snippet="device">Register / Delete SMS</button>
+            <button type="button" class="tab-btn" data-snippet="js">JavaScript fetch()</button>
+          </div>
+          <div class="code-container">
+            <button type="button" class="btn btn-secondary btn-sm copy-code-btn" id="copySnippetBtn">Copy Code</button>
+            <pre id="snippetCodeBlock" class="mono"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Simulate Incoming SMS / Manual GPS Ping -->
+  <div id="simulatorModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="simTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="simTitle">Simulate SMS GPS Message / Log Location</h3>
+          <p class="modal-sub">Test how incoming SMS coordinates or API pings parse and plot on Google Maps.</p>
+        </div>
+        <button type="button" class="icon-close" data-close-modal="simulatorModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="simulatorForm" class="modal-body form-stack">
+        <div>
+          <label class="field-label" for="simPhoneSelect">Registered SMS Number (or type a new one)</label>
+          <div class="input-row">
+            <select id="simPhoneSelect" class="compact-select"></select>
+            <input type="tel" id="simPhoneInput" placeholder="+639171234567" required />
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="simSmsBody">Raw SMS Text or Coordinates</label>
+          <textarea id="simSmsBody" rows="3" required placeholder="lat:14.6042 lng:120.9822 speed:38.5 bat:89%"></textarea>
+          <div class="preset-chips">
+            <button type="button" class="chip-btn" data-sms-preset="lat:14.6091 lng:121.0223 speed:41.2 bat:92%">Tracker SMS</button>
+            <button type="button" class="chip-btn" data-sms-preset="https://maps.google.com/?q=14.6507,121.0494">Google Maps SMS Link</button>
+            <button type="button" class="chip-btn" data-sms-preset="14.5378, 121.0014">Raw Lat, Lng</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="simNoteInput">Location Note (optional)</label>
+          <input type="text" id="simNoteInput" placeholder="e.g. Quezon Ave Checkpoint" />
+        </div>
+
+        <div id="simResponseBox" class="sim-response hidden mono"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="simulatorModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="runSimBtn">Send SMS Webhook &amp; Plot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Settings & Google Maps API Key -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="settingsTitle">Google Maps &amp; API Settings</h3>
+          <p class="modal-sub">Configure native Google Maps JavaScript SDK and SMS webhook behavior.</p>
+        </div>
+        <button type="button" class="icon-close" data-close-modal="settingsModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="settingsForm" class="modal-body form-stack">
+        <div>
+          <label class="field-label" for="googleMapsKeyInput">Google Maps JavaScript API Key (Optional)</label>
+          <input type="text" id="googleMapsKeyInput" placeholder="AIzaSy... (leave blank to use Google Maps tiles &amp; links)" />
+          <p class="field-hint">
+            When provided, the map switches to the official Google Maps JavaScript SDK with native InfoWindows and polylines. Without a key, Google Map tiles, Embed view, and direct Google Maps links remain active.
+          </p>
+        </div>
+
+        <label class="toggle-row">
+          <input type="checkbox" id="autoRegisterSmsToggle" checked />
+          <div>
+            <strong>Auto-register unknown SMS senders</strong>
+            <div class="field-hint">Automatically add new SMS numbers when they send a valid GPS webhook payload.</div>
+          </div>
+        </label>
+
+        <label class="toggle-row">
+          <input type="checkbox" id="requireApiKeyToggle" />
+          <div>
+            <strong>Require <code>X-API-Key</code> on API requests</strong>
+            <div class="field-hint">Enforce API key authentication for external webhook &amp; REST calls.</div>
+          </div>
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="settingsModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Configuration</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script src="app.js"></script>
+</body>
+</html>
