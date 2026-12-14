@@ -25,6 +25,7 @@
     googleMap: null,
     googleMarkers: [],
     googlePolylines: [],
+    googleCircles: [],
     googleInfoWindow: null,
     googleSdkLoading: false,
     googleSdkKeyLoaded: ''
@@ -66,7 +67,7 @@
     let lat = null;
     let lng = null;
 
-    const mapsMatch = cleaned.match(/(?:[?&](?:q|query|ll)=|@)(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/i);
+    const mapsMatch = cleaned.match(/(?:[?&](?:q|query|ll)=|@)(?:loc:)?(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/i);
     if (mapsMatch) {
       lat = parseFloat(mapsMatch[1]);
       lng = parseFloat(mapsMatch[2]);
@@ -157,28 +158,78 @@
     }
   }
 
-  function getHighAccuracyGpsPosition() {
+  function getHighAccuracyGpsPosition(onProgress) {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
         return reject(new Error('Geolocation is not supported by this browser.'));
       }
-      navigator.geolocation.getCurrentPosition(
-        (position) => resolve(position),
+      if (!window.isSecureContext) {
+        return reject(new Error('Exact GPS requires HTTPS (or localhost). Open over https:// for satellite GPS.'));
+      }
+
+      const TARGET_ACCURACY_METERS = 30;
+      const REFINE_WINDOW_MS = 10000;
+      let watchId = null;
+      let bestPosition = null;
+      let settled = false;
+
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(refineTimer);
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+        }
+        if (bestPosition) {
+          resolve(bestPosition);
+        } else {
+          reject(err || new Error('Unable to acquire GPS location.'));
+        }
+      };
+
+      const refineTimer = setTimeout(() => {
+        finish(new Error('GPS lock timed out before getting a fix.'));
+      }, REFINE_WINDOW_MS);
+
+      watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          const acc = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : Infinity;
+          const bestAcc = bestPosition && typeof bestPosition.coords.accuracy === 'number'
+            ? bestPosition.coords.accuracy
+            : Infinity;
+          const ageMs = position.timestamp ? (Date.now() - position.timestamp) : 0;
+
+          // Prefer fresher or tighter-accuracy fixes over coarse cell/Wi-Fi estimates
+          if (!bestPosition || acc < bestAcc || (acc <= bestAcc + 10 && ageMs < 5000)) {
+            bestPosition = position;
+            if (typeof onProgress === 'function') {
+              onProgress(bestPosition);
+            }
+          }
+
+          if (acc <= TARGET_ACCURACY_METERS && ageMs <= 15000) {
+            finish();
+          }
+        },
         (error) => {
           console.error(error);
+          if (bestPosition) {
+            finish();
+            return;
+          }
           if (error.code === 1) {
-            reject(new Error('Location permission denied. Allow GPS access in your browser.'));
+            finish(new Error('Location permission denied. Enable Location & Precise Location in browser settings.'));
           } else if (error.code === 2) {
-            reject(new Error('GPS position unavailable on this device.'));
+            finish(new Error('GPS position unavailable. Turn on device GPS and move near an open window/sky.'));
           } else if (error.code === 3) {
-            reject(new Error('GPS lock timed out after 15 seconds.'));
+            finish(new Error('GPS lock timed out. Move outdoors or retry.'));
           } else {
-            reject(new Error(error.message || 'Unable to acquire GPS location.'));
+            finish(new Error(error.message || 'Unable to acquire GPS location.'));
           }
         },
         {
           enableHighAccuracy: true, // Forces GPS instead of cell/IP fallback
-          timeout: 15000,
+          timeout: 25000,
           maximumAge: 0             // Prevents using a cached old location
         }
       );
@@ -724,7 +775,8 @@
     document.getElementById('hudDeviceName').textContent = dev ? dev.name : 'SMS Tracker';
     document.getElementById('hudDevicePhone').textContent = loc.phone;
     document.getElementById('hudSource').textContent = loc.source || 'SMS';
-    document.getElementById('hudCoords').textContent = `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`;
+    const accText = loc.accuracy !== null && loc.accuracy !== undefined ? ` (±${Math.round(loc.accuracy)}m)` : '';
+    document.getElementById('hudCoords').textContent = `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${accText}`;
     document.getElementById('hudSpeed').textContent = loc.speed !== null && loc.speed !== undefined ? `${loc.speed} km/h` : '—';
     document.getElementById('hudBattery').textContent = loc.battery !== null && loc.battery !== undefined ? `${loc.battery}%` : '—';
     document.getElementById('hudTime').textContent = formatRelativeTime(loc.timestamp);
@@ -733,7 +785,7 @@
 
     if (state.mapMode === 'google-embed') {
       const frame = document.getElementById('googleEmbedFrame');
-      const targetSrc = `https://maps.google.com/maps?q=${loc.lat},${loc.lng}&z=16&output=embed`;
+      const targetSrc = `https://maps.google.com/maps?q=${loc.lat},${loc.lng}&z=18&output=embed`;
       if (frame.getAttribute('data-coords') !== `${loc.lat},${loc.lng}`) {
         frame.src = targetSrc;
         frame.setAttribute('data-coords', `${loc.lat},${loc.lng}`);
@@ -797,11 +849,14 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
     message: "lat:14.5812 lng:121.0531 speed:44.0 bat:87%"
   })
 });`,
-      geolocation: `navigator.geolocation.getCurrentPosition(
+      geolocation: `// Refines GPS via watchPosition until accuracy <= 30m (prevents 5km cell/Wi-Fi fallback)
+const watchId = navigator.geolocation.watchPosition(
   async (position) => {
     const lat = position.coords.latitude;
     const lng = position.coords.longitude;
-    // Send these coordinates in your SMS or API webhook
+    const acc = Math.round(position.coords.accuracy);
+    if (acc > 50) return; // Wait for tighter satellite GPS lock
+    navigator.geolocation.clearWatch(watchId);
     await fetch("${origin}/api/sms/webhook", {
       method: "POST",
       headers: {
@@ -810,14 +865,14 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
       },
       body: JSON.stringify({
         phone: "+639171048821",
-        message: \`lat:\${lat.toFixed(6)} lng:\${lng.toFixed(6)}\`
+        message: \`lat:\${lat.toFixed(6)} lng:\${lng.toFixed(6)} acc:\${acc}\`
       })
     });
   },
   (error) => console.error(error),
   {
     enableHighAccuracy: true, // Forces GPS instead of cell/IP fallback
-    timeout: 15000,
+    timeout: 25000,
     maximumAge: 0             // Prevents using a cached old location
   }
 );`
@@ -1027,6 +1082,15 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
           renderHudAndLinks();
         });
         marker.addTo(state.leafletOverlayGroup);
+        if (isSelected && loc.accuracy && loc.accuracy > 0) {
+          window.L.circle([loc.lat, loc.lng], {
+            radius: loc.accuracy,
+            color: loc.accuracy > 150 ? '#f59e0b' : color,
+            weight: 1,
+            fillColor: loc.accuracy > 150 ? '#f59e0b' : color,
+            fillOpacity: 0.1
+          }).addTo(state.leafletOverlayGroup);
+        }
         if (isSelected) {
           marker.openPopup();
         }
@@ -1046,8 +1110,10 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
   function renderGoogleSdkMarkers(visibleLocs, fitBounds) {
     state.googleMarkers.forEach((m) => m.setMap(null));
     state.googlePolylines.forEach((p) => p.setMap(null));
+    state.googleCircles.forEach((c) => c.setMap(null));
     state.googleMarkers = [];
     state.googlePolylines = [];
+    state.googleCircles = [];
 
     const bounds = new window.google.maps.LatLngBounds();
     const byDevice = new Map();
@@ -1096,6 +1162,19 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
         });
 
         state.googleMarkers.push(marker);
+        if (state.selectedLocationId === loc.id && loc.accuracy && loc.accuracy > 0) {
+          const circle = new window.google.maps.Circle({
+            map: state.googleMap,
+            center: pos,
+            radius: loc.accuracy,
+            strokeColor: loc.accuracy > 150 ? '#f59e0b' : color,
+            strokeOpacity: 0.6,
+            strokeWeight: 1,
+            fillColor: loc.accuracy > 150 ? '#f59e0b' : color,
+            fillOpacity: 0.1
+          });
+          state.googleCircles.push(circle);
+        }
         bounds.extend(pos);
       });
     }
@@ -1300,19 +1379,27 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
       const btn = document.getElementById('pingMyGpsBtn');
       const prevLabel = btn.textContent;
       btn.disabled = true;
-      btn.textContent = 'Locating GPS...';
+      btn.textContent = 'Locking GPS...';
       try {
-        const position = await getHighAccuracyGpsPosition();
+        const position = await getHighAccuracyGpsPosition((best) => {
+          const acc = Math.round(best.coords.accuracy || 0);
+          btn.textContent = acc > 30 ? `Refining GPS (±${acc}m)...` : `Locked (±${acc}m)`;
+        });
         const gps = formatGpsSmsPayload(position);
-        const note = typeof gps.accuracy === 'number'
-          ? `Live High-Accuracy GPS (±${Math.round(gps.accuracy)}m)`
+        const accMeters = typeof gps.accuracy === 'number' ? Math.round(gps.accuracy) : null;
+        const note = accMeters !== null
+          ? `Live High-Accuracy GPS (±${accMeters}m)`
           : 'Live High-Accuracy GPS';
         const result = await sendSmsWebhook(targetDevice.phone, gps.smsText, note);
         state.selectedDeviceId = result.device.id;
         state.selectedLocationId = result.location.id;
         renderAll();
         focusLocationOnMap(result.location.id);
-        showToast(`Logged live GPS for ${result.device.phone}`);
+        if (accMeters !== null && accMeters > 150) {
+          showToast(`Approximate fix (±${accMeters}m — cell/Wi-Fi fallback). Enable "Precise Location" on your phone & step near open sky for exact GPS.`, true);
+        } else {
+          showToast(`Logged exact GPS (±${accMeters ?? '?'}m) for ${result.device.phone}`);
+        }
       } catch (err) {
         showToast(err.message, true);
       } finally {
@@ -1406,17 +1493,25 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
       const chip = document.getElementById('useLiveGpsChip');
       const prev = chip.textContent;
       chip.disabled = true;
-      chip.textContent = 'Acquiring GPS...';
+      chip.textContent = 'Locking GPS...';
       try {
-        const position = await getHighAccuracyGpsPosition();
+        const position = await getHighAccuracyGpsPosition((best) => {
+          const acc = Math.round(best.coords.accuracy || 0);
+          chip.textContent = acc > 30 ? `Refining (±${acc}m)...` : `Locked (±${acc}m)`;
+        });
         const gps = formatGpsSmsPayload(position);
+        const accMeters = typeof gps.accuracy === 'number' ? Math.round(gps.accuracy) : null;
         document.getElementById('simSmsBody').value = gps.smsText;
         const noteInput = document.getElementById('simNoteInput');
-        if (!noteInput.value.trim() && typeof gps.accuracy === 'number') {
-          noteInput.value = `Live High-Accuracy GPS (±${Math.round(gps.accuracy)}m)`;
+        if (!noteInput.value.trim() && accMeters !== null) {
+          noteInput.value = `Live High-Accuracy GPS (±${accMeters}m)`;
         }
         updateSmsAppLink();
-        showToast(`Acquired GPS (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)})`);
+        if (accMeters !== null && accMeters > 150) {
+          showToast(`Approximate fix (±${accMeters}m). Enable "Precise Location" on your phone & move near sky for exact GPS.`, true);
+        } else {
+          showToast(`Acquired exact GPS (±${accMeters ?? '?'}m)`);
+        }
       } catch (err) {
         showToast(err.message, true);
       } finally {

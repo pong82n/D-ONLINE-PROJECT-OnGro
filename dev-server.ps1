@@ -148,7 +148,7 @@ function Parse-SmsPayload([string]$Text) {
     $lat = $null
     $lng = $null
 
-    $mapsMatch = [regex]::Match($cleaned, '(?:[?&](?:q|query|ll)=|@)(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)', 'IgnoreCase')
+    $mapsMatch = [regex]::Match($cleaned, '(?:[?&](?:q|query|ll)=|@)(?:loc:)?(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)', 'IgnoreCase')
     if ($mapsMatch.Success) {
         $lat = [double]::Parse($mapsMatch.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture)
         $lng = [double]::Parse($mapsMatch.Groups[2].Value, [System.Globalization.CultureInfo]::InvariantCulture)
@@ -206,7 +206,7 @@ function Send-JsonResponse($Response, [int]$StatusCode, $Payload) {
 
 function Read-RequestBody($Request) {
     if (-not $Request.HasEntityBody) { return @{} }
-    $reader = New-Object System.IO.StreamReader($Request.InputStream, $Request.ContentEncoding)
+    $reader = New-Object System.IO.StreamReader($Request.InputStream, [System.Text.Encoding]::UTF8)
     $raw = $reader.ReadToEnd()
     $reader.Close()
     if ([string]::IsNullOrWhiteSpace($raw)) { return @{} }
