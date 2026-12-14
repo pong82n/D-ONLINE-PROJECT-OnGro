@@ -955,6 +955,17 @@ textarea:focus,
   color: var(--text-primary);
 }
 
+.chip-btn.chip-accent {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: var(--accent-soft);
+  color: #6ee7b7;
+}
+
+.chip-btn.chip-accent:hover {
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .sim-response {
   background: var(--bg-root);
   border: 1px solid var(--border-strong);

@@ -157,6 +157,64 @@
     }
   }
 
+  function getHighAccuracyGpsPosition() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        return reject(new Error('Geolocation is not supported by this browser.'));
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => resolve(position),
+        (error) => {
+          console.error(error);
+          if (error.code === 1) {
+            reject(new Error('Location permission denied. Allow GPS access in your browser.'));
+          } else if (error.code === 2) {
+            reject(new Error('GPS position unavailable on this device.'));
+          } else if (error.code === 3) {
+            reject(new Error('GPS lock timed out after 15 seconds.'));
+          } else {
+            reject(new Error(error.message || 'Unable to acquire GPS location.'));
+          }
+        },
+        {
+          enableHighAccuracy: true, // Forces GPS instead of cell/IP fallback
+          timeout: 15000,
+          maximumAge: 0             // Prevents using a cached old location
+        }
+      );
+    });
+  }
+
+  function formatGpsSmsPayload(position) {
+    const lat = position.coords.latitude;
+    const lng = position.coords.longitude;
+    const parts = [`lat:${lat.toFixed(6)}`, `lng:${lng.toFixed(6)}`];
+    if (typeof position.coords.speed === 'number' && Number.isFinite(position.coords.speed)) {
+      parts.push(`speed:${(position.coords.speed * 3.6).toFixed(1)}`);
+    }
+    if (typeof position.coords.accuracy === 'number' && Number.isFinite(position.coords.accuracy)) {
+      parts.push(`acc:${Math.round(position.coords.accuracy)}`);
+    }
+    return {
+      lat,
+      lng,
+      accuracy: position.coords.accuracy,
+      smsText: parts.join(' ')
+    };
+  }
+
+  function updateSmsAppLink() {
+    const link = document.getElementById('openSmsAppLink');
+    const phone = normalizePhone(document.getElementById('simPhoneInput').value);
+    const body = (document.getElementById('simSmsBody').value || '').trim();
+    if (phone && body) {
+      link.href = `sms:${phone}?body=${encodeURIComponent(body)}`;
+      link.classList.remove('hidden');
+    } else {
+      link.classList.add('hidden');
+    }
+  }
+
   // ---------- Local Fallback Store (when opened without backend server) ----------
   function getSeedLocalStore() {
     const now = Date.now();
@@ -738,7 +796,31 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
     phone: "+639171048821",
     message: "lat:14.5812 lng:121.0531 speed:44.0 bat:87%"
   })
-});`
+});`,
+      geolocation: `navigator.geolocation.getCurrentPosition(
+  async (position) => {
+    const lat = position.coords.latitude;
+    const lng = position.coords.longitude;
+    // Send these coordinates in your SMS or API webhook
+    await fetch("${origin}/api/sms/webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": "${apiKey}"
+      },
+      body: JSON.stringify({
+        phone: "+639171048821",
+        message: \`lat:\${lat.toFixed(6)} lng:\${lng.toFixed(6)}\`
+      })
+    });
+  },
+  (error) => console.error(error),
+  {
+    enableHighAccuracy: true, // Forces GPS instead of cell/IP fallback
+    timeout: 15000,
+    maximumAge: 0             // Prevents using a cached old location
+  }
+);`
     };
 
     document.getElementById('snippetCodeBlock').textContent = snippets[state.activeSnippet] || snippets.curl;
@@ -1209,6 +1291,36 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
 
     document.getElementById('fitBoundsBtn').addEventListener('click', () => renderMapMarkers(true));
 
+    document.getElementById('pingMyGpsBtn').addEventListener('click', async () => {
+      const targetDevice = state.devices.find((d) => d.id === state.selectedDeviceId) || state.devices[0];
+      if (!targetDevice) {
+        showToast('Register an SMS GPS number first before pinging.', true);
+        return;
+      }
+      const btn = document.getElementById('pingMyGpsBtn');
+      const prevLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Locating GPS...';
+      try {
+        const position = await getHighAccuracyGpsPosition();
+        const gps = formatGpsSmsPayload(position);
+        const note = typeof gps.accuracy === 'number'
+          ? `Live High-Accuracy GPS (±${Math.round(gps.accuracy)}m)`
+          : 'Live High-Accuracy GPS';
+        const result = await sendSmsWebhook(targetDevice.phone, gps.smsText, note);
+        state.selectedDeviceId = result.device.id;
+        state.selectedLocationId = result.location.id;
+        renderAll();
+        focusLocationOnMap(result.location.id);
+        showToast(`Logged live GPS for ${result.device.phone}`);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    });
+
     // Exports
     document.getElementById('exportCsvBtn').addEventListener('click', () => exportLogs('csv'));
     document.getElementById('exportJsonBtn').addEventListener('click', () => exportLogs('json'));
@@ -1231,6 +1343,7 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
         document.getElementById('simPhoneInput').value = state.devices[0].phone;
       }
       document.getElementById('simResponseBox').classList.add('hidden');
+      updateSmsAppLink();
       openModal('simulatorModal');
     });
 
@@ -1283,11 +1396,39 @@ curl -X DELETE "${origin}/api/devices?phone=%2B639179998888" \\
       if (e.target.value) {
         document.getElementById('simPhoneInput').value = e.target.value;
       }
+      updateSmsAppLink();
+    });
+
+    document.getElementById('simPhoneInput').addEventListener('input', updateSmsAppLink);
+    document.getElementById('simSmsBody').addEventListener('input', updateSmsAppLink);
+
+    document.getElementById('useLiveGpsChip').addEventListener('click', async () => {
+      const chip = document.getElementById('useLiveGpsChip');
+      const prev = chip.textContent;
+      chip.disabled = true;
+      chip.textContent = 'Acquiring GPS...';
+      try {
+        const position = await getHighAccuracyGpsPosition();
+        const gps = formatGpsSmsPayload(position);
+        document.getElementById('simSmsBody').value = gps.smsText;
+        const noteInput = document.getElementById('simNoteInput');
+        if (!noteInput.value.trim() && typeof gps.accuracy === 'number') {
+          noteInput.value = `Live High-Accuracy GPS (±${Math.round(gps.accuracy)}m)`;
+        }
+        updateSmsAppLink();
+        showToast(`Acquired GPS (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)})`);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        chip.disabled = false;
+        chip.textContent = prev;
+      }
     });
 
     document.querySelectorAll('[data-sms-preset]').forEach((chip) => {
       chip.addEventListener('click', () => {
         document.getElementById('simSmsBody').value = chip.getAttribute('data-sms-preset');
+        updateSmsAppLink();
       });
     });
 

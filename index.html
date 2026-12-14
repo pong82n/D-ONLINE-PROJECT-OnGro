@@ -119,6 +119,7 @@
                 <option value="google-hybrid">Google Satellite Hybrid</option>
                 <option value="osm">OpenStreetMap</option>
               </select>
+              <button type="button" class="btn btn-ghost btn-sm" id="pingMyGpsBtn" title="Acquire high-accuracy GPS and log location">Ping My GPS</button>
               <button type="button" class="btn btn-ghost btn-sm" id="fitBoundsBtn">Fit All Pins</button>
               <a
                 id="openGoogleMapsLink"
@@ -243,6 +244,7 @@
             <button type="button" class="tab-btn" data-snippet="sms">SMS Webhook (Twilio / GSM)</button>
             <button type="button" class="tab-btn" data-snippet="device">Register / Delete SMS</button>
             <button type="button" class="tab-btn" data-snippet="js">JavaScript fetch()</button>
+            <button type="button" class="tab-btn" data-snippet="geolocation">Live Browser GPS</button>
           </div>
           <div class="code-container">
             <button type="button" class="btn btn-secondary btn-sm copy-code-btn" id="copySnippetBtn">Copy Code</button>
@@ -276,6 +278,7 @@
           <label class="field-label" for="simSmsBody">Raw SMS Text or Coordinates</label>
           <textarea id="simSmsBody" rows="3" required placeholder="lat:14.6042 lng:120.9822 speed:38.5 bat:89%"></textarea>
           <div class="preset-chips">
+            <button type="button" class="chip-btn chip-accent" id="useLiveGpsChip">Use My Live GPS</button>
             <button type="button" class="chip-btn" data-sms-preset="lat:14.6091 lng:121.0223 speed:41.2 bat:92%">Tracker SMS</button>
             <button type="button" class="chip-btn" data-sms-preset="https://maps.google.com/?q=14.6507,121.0494">Google Maps SMS Link</button>
             <button type="button" class="chip-btn" data-sms-preset="14.5378, 121.0014">Raw Lat, Lng</button>
@@ -290,6 +293,7 @@
         <div id="simResponseBox" class="sim-response hidden mono"></div>
 
         <div class="modal-footer">
+          <a id="openSmsAppLink" class="btn btn-secondary hidden" href="#">Open SMS App ↗</a>
           <button type="button" class="btn btn-ghost" data-close-modal="simulatorModal">Cancel</button>
           <button type="submit" class="btn btn-primary" id="runSimBtn">Send SMS Webhook &amp; Plot</button>
         </div>
